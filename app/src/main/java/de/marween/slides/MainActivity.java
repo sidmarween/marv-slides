@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("document.dispatchEvent(new Event('appPause'))", null);
     }
 
-    private void setImmersive(boolean on) {
+    private void setFullscreenMode(boolean on) {
         immersive = on;
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void immersive(boolean on) {
-            runOnUiThread(() -> setImmersive(on));
+            runOnUiThread(() -> setFullscreenMode(on));
         }
     }
 
