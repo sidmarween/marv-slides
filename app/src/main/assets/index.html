@@ -244,7 +244,9 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
     <div class="panel" id="p-out">
       <div class="lbl" style="margin-top:0">Seitenverhältnis</div>
       <div class="seg" id="ratioSeg"></div>
-      <div class="lbl">Bilder einpassen (Standard für neue Bilder)</div>
+      <p class="hint" id="ratioHint" style="margin:6px 0 0"></p>
+      <div class="lbl">Bilder einpassen</div>
+      <p class="hint" style="margin:0 0 8px">Auto: Fotos füllen das ganze Bild. Nur wenn ein Foto gar nicht zum Format passt (z. B. hochkant im Querformat), wird es ganz gezeigt – mit unscharfem Hintergrund statt schwarzer Ränder.</p>
       <div class="seg" id="fitSeg"></div>
       <button class="btn small" id="fitAllBtn" style="margin-top:8px">Auf alle Bilder anwenden</button>
       <div class="lbl">Video-Qualität</div>
@@ -300,7 +302,7 @@ const fDel = k => idb('readwrite', s => s.delete(k));
 
 /* ---------- Projekte ---------- */
 const DEF = {
-  ratio:'16:9', quality:'1080', trans:'fade', td:1, dur:4, kb:'auto', fit:'blur', fadeEnds:true,
+  ratio:'auto', quality:'1080', trans:'fade', td:1, dur:4, kb:'auto', fit:'auto', fadeEnds:true,
   mStart:0, vol:0.9, fadeIn:true, fadeOut:true, loop:true,
   title:'', subtitle:'', font:'sans', capPos:'bottom', capSize:'m', capStyle:'shadow', capColor:'#ffffff'
 };
@@ -308,7 +310,14 @@ let P = null; // aktuelles Projekt
 const listProjects = () => { try { return JSON.parse(localStorage.getItem('ms.list') || '[]'); } catch(e){ return []; } };
 const saveList = l => localStorage.setItem('ms.list', JSON.stringify(l));
 function loadProject(id){
-  try { const p = JSON.parse(localStorage.getItem('ms.p.' + id)); p.s = Object.assign({}, DEF, p.s); return p; } catch(e){ return null; }
+  try {
+    const p = JSON.parse(localStorage.getItem('ms.p.' + id)); p.s = Object.assign({}, DEF, p.s);
+    if (!p.v || p.v < 2) { // Umstellung: Fotos füllen das Bild, Format passt sich an
+      p.v = 2; p.s.ratio = 'auto'; p.s.fit = 'auto';
+      p.slides.forEach(x => { if (x.fit === 'blur') x.fit = 'auto'; });
+    }
+    return p;
+  } catch(e){ return null; }
 }
 let saveT;
 function save(now){
@@ -326,7 +335,7 @@ function save(now){
 }
 function newProject(){
   const d = new Date();
-  P = { id:uid(), name:'Slideshow vom ' + d.toLocaleDateString('de-DE'), slides:[], music:[], s:Object.assign({}, DEF) };
+  P = { v:2, id:uid(), name:'Slideshow vom ' + d.toLocaleDateString('de-DE'), slides:[], music:[], s:Object.assign({}, DEF) };
   save(true);
   openEditor();
   setTimeout(() => $('#imgIn').click(), 250);
@@ -516,7 +525,7 @@ function ensure(i){
   const pr = (async () => {
     try {
       const blob = await fGet(s.img); if (!blob) throw 0;
-      const bmp = await createImageBitmap(blob);
+      const bmp = await createImageBitmap(blob, { imageOrientation:'from-image' });
       const bw = 96, bh = Math.max(1, Math.round(96 * bmp.height / bmp.width));
       const bg = document.createElement('canvas'); bg.width = bw; bg.height = bh;
       const bc = bg.getContext('2d'); bc.filter = 'blur(5px)'; bc.drawImage(bmp, -8, -8, bw + 16, bh + 16);
@@ -584,8 +593,10 @@ function drawSlide(c, i, kp, W, H, localT, visLen){
     const { bmp, bg } = o, iw = bmp.width, ih = bmp.height;
     const cover = Math.max(W / iw, H / ih), contain = Math.min(W / iw, H / ih);
     const kb = kbParams(s.kb, i, clamp(kp, 0, 1));
-    if (s.fit === 'blur' || s.fit === 'black') {
-      if (s.fit === 'blur') {
+    let fit = s.fit;
+    if (fit === 'auto') { const q = (iw / ih) / (W / H); fit = q > .7 && q < 1.45 ? 'cover' : 'blur'; }
+    if (fit === 'blur' || fit === 'black') {
+      if (fit === 'blur') {
         const bs = Math.max(W / bg.width, H / bg.height) * 1.08;
         c.imageSmoothingQuality = 'low';
         c.drawImage(bg, (W - bg.width * bs) / 2, (H - bg.height * bs) / 2, bg.width * bs, bg.height * bs);
@@ -764,14 +775,21 @@ const music = {
    ===================================================================== */
 const cv = $('#cv'), cx = cv.getContext('2d');
 let stopAt = 0, playing = false, curT = 0, clock0 = 0, needRender = true;
-function ratioNum(){ const [a, b] = P.s.ratio.split(':').map(Number); return a / b; }
+/* 'auto': Format nach der Mehrheit der Fotos (hochkant -> 9:16, quer -> 16:9) */
+function ratioStr(){
+  if (P.s.ratio !== 'auto') return P.s.ratio;
+  let port = 0, land = 0;
+  for (const s of P.slides) { if (!s.w || !s.h) continue; if (s.h > s.w * 1.05) port++; else if (s.w > s.h * 1.05) land++; }
+  return port > land ? '9:16' : '16:9';
+}
+function ratioNum(){ const [a, b] = ratioStr().split(':').map(Number); return a / b; }
 function sizeStage(){
   if (!P) return;
   const r = ratioNum(), box = $('#stageBox'), fs = $('#stage').classList.contains('fs');
   let w, h;
   if (fs) { w = innerWidth; h = w / r; if (h > innerHeight) { h = innerHeight; w = h * r; } }
   else {
-    const maxW = Math.min(innerWidth - 24, 900), maxH = Math.max(160, innerHeight * .36);
+    const maxW = Math.min(innerWidth - 24, 900), maxH = Math.max(160, innerHeight * (r < 1 ? .46 : .36));
     w = maxW; h = w / r; if (h > maxH) { h = maxH; w = h * r; }
   }
   box.style.width = Math.round(w) + 'px'; box.style.height = Math.round(h) + 'px';
@@ -851,12 +869,12 @@ async function importImages(files){
     b.set(`Bild ${k + 1} von ${files.length} wird geladen …`);
     try {
       const f = files[k];
-      const bmp = await createImageBitmap(f);
+      const bmp = await createImageBitmap(f, { imageOrientation:'from-image' });
       const big = await scaleBlob(bmp, 1920, .9), small = await scaleBlob(bmp, 360, .8);
       bmp.close && bmp.close();
       const img = uid(), th = uid();
       await fPut(img, big); await fPut(th, small);
-      P.slides.push({ id:uid(), img, thumb:th, date:f.lastModified || Date.now(), name:f.name || '',
+      P.slides.push({ id:uid(), img, thumb:th, w:big.w, h:big.h, date:f.lastModified || Date.now(), name:f.name || '',
         dur:P.s.dur, trans:P.s.trans, td:P.s.td, kb:P.s.kb, fit:P.s.fit, cap:'' });
       ok++;
     } catch (e) { bad++; }
@@ -869,7 +887,7 @@ async function scaleBlob(bmp, max, q){
   const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(), 'image/jpeg', q));
+  return new Promise((res, rej) => c.toBlob(b => { if (!b) return rej(); b.w = c.width; b.h = c.height; res(b); }, 'image/jpeg', q));
 }
 $('#imgIn').onchange = e => { const f = e.target.files; importImages(f).finally(() => e.target.value = ''); };
 async function importAudio(files){
@@ -909,7 +927,7 @@ $('#pName').onclick = async () => {
   if (n) { P.name = n; $('#pName').textContent = n; save(); }
 };
 function loadThumbs(){
-  for (const s of P.slides) if (!thumbs.has(s.id)) { thumbs.set(s.id, null); thumbUrl(s.thumb).then(u => { const im = new Image(); im.onload = () => { thumbs.set(s.id, im); needRender = true; }; im.src = u; }); }
+  for (const s of P.slides) if (!thumbs.has(s.id)) { thumbs.set(s.id, null); thumbUrl(s.thumb).then(u => { const im = new Image(); im.onload = () => { thumbs.set(s.id, im); if (!s.w) { s.w = im.naturalWidth; s.h = im.naturalHeight; save(); if (P.s.ratio === 'auto') { sizeStage(); renderOut(); } } needRender = true; }; im.src = u; }); }
 }
 
 $$('.tabs button').forEach(b => b.onclick = () => {
@@ -921,7 +939,7 @@ $$('.tabs button').forEach(b => b.onclick = () => {
 
 function renderAll(){
   $('#pName').textContent = P.name;
-  renderGrid(); renderTrans(); renderMusic(); renderText(); renderOut(); needRender = true; updTime();
+  renderGrid(); renderTrans(); renderMusic(); renderText(); renderOut(); sizeStage(); needRender = true; updTime();
 }
 
 /* ---------- Bilder-Raster ---------- */
@@ -1006,7 +1024,7 @@ function seg(id, opts, cur, on){
     el.appendChild(b);
   });
 }
-const FITS = [['blur','Ganz + unscharf'],['black','Ganz + schwarz'],['cover','Füllen']];
+const FITS = [['auto','Auto'],['cover','Füllen'],['blur','Ganz + unscharf'],['black','Ganz + schwarz']];
 function openSheet(i){
   pause(); sheetI = i; const s = P.slides[i]; if (!s) return;
   const { tl } = timeline(); curT = tl[i].start + Math.min(tl[i].dur * .4, 1.2); needRender = true;
@@ -1205,7 +1223,8 @@ function renderCaps(){
 
 /* ---------- Format-Tab ---------- */
 function renderOut(){
-  seg('#ratioSeg', [['16:9', '16:9 quer'], ['9:16', '9:16 hoch'], ['1:1', '1:1'], ['4:3', '4:3']], P.s.ratio, v => { P.s.ratio = v; save(); sizeStage(); });
+  seg('#ratioSeg', [['auto', 'Auto'], ['16:9', 'Quer'], ['9:16', 'Hoch'], ['1:1', '1:1'], ['4:3', '4:3']], P.s.ratio, v => { P.s.ratio = v; save(); sizeStage(); });
+  $('#ratioHint').textContent = P.s.ratio === 'auto' ? `Passend zu deinen Fotos: ${ratioStr() === '9:16' ? 'Hochformat 9:16' : 'Querformat 16:9'}` : '';
   seg('#fitSeg', FITS, P.s.fit, v => { P.s.fit = v; save(); });
   seg('#qualSeg', [['720', '720p (kleiner)'], ['1080', '1080p (Full HD)']], P.s.quality, v => { P.s.quality = v; save(); });
 }
@@ -1222,7 +1241,7 @@ function pickMime(){
   return list.find(m => MediaRecorder.isTypeSupported(m)) || '';
 }
 function exportSize(){
-  const [a, b] = P.s.ratio.split(':').map(Number), short = +P.s.quality;
+  const [a, b] = ratioStr().split(':').map(Number), short = +P.s.quality;
   let W, H; if (a >= b) { H = short; W = Math.round(short * a / b); } else { W = short; H = Math.round(short * b / a); }
   return [W & ~1, H & ~1];
 }
