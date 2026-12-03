@@ -102,6 +102,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
 .tcard canvas{width:100%;aspect-ratio:16/9;display:block;margin-bottom:5px;background:#000}
 .tcard.on{border-color:var(--acc)}
 
+#transTargets{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
+#transTargets::-webkit-scrollbar{display:none}
+.tt{flex:none;width:62px;height:62px;border-radius:12px;background:#0b0a10 center/cover no-repeat;border:2.5px solid var(--line);position:relative}
+.tt.on{border-color:var(--acc);box-shadow:0 0 0 2px #ffb54755}
+.tt.all{background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;line-height:1.2}
+.tt.all small{color:var(--mute);font-size:10.5px}
+.tt .n{position:absolute;left:3px;top:3px;background:#000b;border-radius:6px;padding:0 5px;font-size:11px;font-weight:700}
+.tt .e{position:absolute;right:3px;bottom:3px;background:#000b;border-radius:6px;padding:0 4px;font-size:12px}
 /* Musik */
 .track{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
 .track .ic{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#7b5cff,#e05cff);display:grid;place-items:center;flex:none}
@@ -198,11 +206,13 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
     </div>
 
     <div class="panel" id="p-trans">
-      <div class="lbl" style="margin-top:0">Übergang antippen = für <b>alle</b> Bilder übernehmen. Einzelne Bilder stellst du im Bilder-Tab um.</div>
+      <div class="lbl" style="margin-top:0">Übergang einstellen für</div>
+      <div id="transTargets"></div>
+      <p class="hint" id="transHint" style="margin:8px 0 10px"></p>
       <div id="transGrid"></div>
-      <div class="lbl">Dauer des Übergangs <span class="val" id="tdVal"></span></div>
+      <div class="lbl"><span id="tdLbl">Dauer des Übergangs</span> <span class="val" id="tdVal"></span></div>
       <input type="range" id="tdAll" min="0.3" max="3" step="0.1">
-      <div class="lbl">Anzeigedauer pro Bild <span class="val" id="durVal"></span></div>
+      <div class="lbl">Anzeigedauer pro Bild (alle) <span class="val" id="durVal"></span></div>
       <input type="range" id="durAll" min="1" max="15" step="0.5">
       <div class="lbl">Bewegung (Ken-Burns-Effekt) für alle</div>
       <div class="seg" id="kbAll"></div>
@@ -935,6 +945,7 @@ $$('.tabs button').forEach(b => b.onclick = () => {
   $$('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.tab));
   $('#panels').scrollTop = 0;
   transAnim = b.dataset.tab === 'trans';
+  if (transAnim) renderTrans();
 });
 
 function renderAll(){
@@ -1108,25 +1119,67 @@ const demoA = document.createElement('canvas'), demoB = document.createElement('
   };
   mk(demoA, '#ff9a3d', '#c2367a', '🌅'); mk(demoB, '#2fb8a8', '#3b4cc0', '🐶');
 })();
+let transTarget = 1; // 'all' oder Index des Bildes (ab 1, Bild 1 hat keinen Übergang davor)
 function renderTrans(){
+  if (transTarget !== 'all' && (transTarget < 1 || transTarget >= P.slides.length)) transTarget = P.slides.length > 1 ? 1 : 'all';
+  const isAll = transTarget === 'all';
+  // Leiste: Alle + jedes Bild ab Nr. 2
+  const strip = $('#transTargets'); strip.innerHTML = '';
+  const chip = document.createElement('button'); chip.className = 'tt all' + (isAll ? ' on' : ''); chip.innerHTML = '<b>Alle</b><small>Bilder</small>';
+  chip.onclick = () => { transTarget = 'all'; renderTrans(); };
+  strip.appendChild(chip);
+  P.slides.forEach((sl, i) => {
+    if (!i) return;
+    const b = document.createElement('button'); b.className = 'tt' + (transTarget === i ? ' on' : '');
+    b.innerHTML = `<span class="n">${i + 1}</span><span class="e">${TMAP[sl.trans] ? TMAP[sl.trans][2] : ''}</span>`;
+    thumbUrl(sl.thumb).then(u => b.style.backgroundImage = `url(${u})`);
+    b.onclick = () => { transTarget = i; renderTrans(); previewTrans(i); };
+    strip.appendChild(b);
+  });
+  const onEl = strip.querySelector('.on'); if (onEl) onEl.scrollIntoView({ block:'nearest', inline:'center' });
+  let cur;
+  if (isAll) {
+    const allSame = P.slides.length > 1 && P.slides.slice(1).every(x => x.trans === P.slides[1].trans);
+    cur = allSame ? P.slides[1].trans : null;
+    $('#transHint').innerHTML = P.slides.length > 1 ? 'Ein Übergang antippen = für <b>alle</b> Bilder übernehmen.' : 'Füge mindestens 2 Bilder hinzu.';
+  } else {
+    cur = P.slides[transTarget].trans;
+    $('#transHint').innerHTML = `Übergang <b>von Bild ${transTarget} zu Bild ${transTarget + 1}</b> – antippen zum Auswählen.`;
+  }
   const g = $('#transGrid'); g.innerHTML = '';
-  const allSame = P.slides.length > 1 && P.slides.slice(1).every(s => s.trans === P.slides[1].trans);
-  const cur = allSame ? P.slides[1].trans : P.s.trans;
-  TRANS.forEach(([k, l, e], n) => {
+  TRANS.forEach(([k, l, e]) => {
     const d = document.createElement('button'); d.className = 'tcard' + (k === cur ? ' on' : ''); d.dataset.k = k;
     d.innerHTML = `<canvas width="160" height="90"></canvas>${e} ${l}`;
     d.onclick = () => {
-      P.s.trans = k; P.slides.forEach(s => s.trans = k); save(); renderGrid(); needRender = true;
-      $$('.tcard').forEach(x => x.classList.toggle('on', x === d)); toast(`„${l}“ für alle Bilder`);
+      if (P.slides.length < 2) { toast('Erst mindestens 2 Bilder hinzufügen'); return; }
+      if (transTarget === 'all') { P.s.trans = k; P.slides.forEach(x => x.trans = k); toast(`„${l}“ für alle Bilder`); }
+      else { P.slides[transTarget].trans = k; toast(`Bild ${transTarget + 1}: ${l}`); }
+      save(); renderGrid(); needRender = true;
+      const keep = transTarget; renderTrans();
+      if (keep !== 'all') previewTrans(keep);
     };
     g.appendChild(d);
   });
-  const td = $('#tdAll'); td.value = P.s.td; $('#tdVal').textContent = fmtS(P.s.td);
-  td.oninput = () => { P.s.td = +td.value; $('#tdVal').textContent = fmtS(P.s.td); P.slides.forEach(s => s.td = P.s.td); save(); needRender = true; };
+  const tdv = isAll ? P.s.td : P.slides[transTarget].td;
+  $('#tdLbl').textContent = isAll ? 'Dauer des Übergangs (alle)' : `Dauer dieses Übergangs`;
+  const td = $('#tdAll'); td.value = tdv; $('#tdVal').textContent = fmtS(tdv);
+  td.oninput = () => {
+    const v = +td.value; $('#tdVal').textContent = fmtS(v);
+    if (transTarget === 'all') { P.s.td = v; P.slides.forEach(x => x.td = v); } else P.slides[transTarget].td = v;
+    save(); needRender = true;
+  };
+  td.onchange = () => { if (transTarget !== 'all') previewTrans(transTarget); };
   const du = $('#durAll'); du.value = P.s.dur; $('#durVal').textContent = fmtS(P.s.dur);
-  du.oninput = () => { P.s.dur = +du.value; $('#durVal').textContent = fmtS(P.s.dur); P.slides.forEach(s => s.dur = P.s.dur); save(); renderGrid(); needRender = true; updTime(); };
-  seg('#kbAll', KB, P.s.kb, v => { P.s.kb = v; P.slides.forEach(s => s.kb = v); save(); needRender = true; });
+  du.oninput = () => { P.s.dur = +du.value; $('#durVal').textContent = fmtS(P.s.dur); P.slides.forEach(x => x.dur = P.s.dur); save(); renderGrid(); needRender = true; updTime(); };
+  seg('#kbAll', KB, P.s.kb, v => { P.s.kb = v; P.slides.forEach(x => x.kb = v); save(); needRender = true; });
   const fe = $('#fadeEnds'); fe.checked = P.s.fadeEnds; fe.onchange = () => { P.s.fadeEnds = fe.checked; save(); needRender = true; };
+}
+/* Übergang in Bild i kurz in der Vorschau abspielen */
+function previewTrans(i){
+  pause(); const { tl } = timeline(); if (!tl[i]) return;
+  const d = tdOf(i, tl);
+  curT = Math.max(0, tl[i].start - d / 2 - .5);
+  play().then(() => stopAt = tl[i].start + d / 2 + .7);
 }
 (function animTrans(){
   requestAnimationFrame(animTrans);
