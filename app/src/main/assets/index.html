@@ -273,6 +273,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
 <input type="file" id="imgIn" accept="image/*" multiple class="hidden">
 <input type="file" id="audIn" accept="audio/*" multiple class="hidden">
 
+<script src="mediabunny.min.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -1350,7 +1351,10 @@ async function startExport(){
     tracks.forEach(t => t.stop());
     if (job.cancelled) return;
     const type = (rec.mimeType || mime || 'video/webm').split(';')[0];
-    const blob = new Blob(chunks, { type });
+    ov.querySelector('h2').textContent = 'Video wird fertiggestellt …';
+    ov.querySelector('#expCancel').remove();
+    const blob = await finalizeVideo(new Blob(chunks, { type }), type);
+    if (job.cancelled) return;
     ov.querySelector('h2').textContent = 'Wird gespeichert …';
     const ext = type.includes('mp4') ? 'mp4' : 'webm';
     const name = (P.name.replace(/\./g, '-').replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'Slideshow') + ' ' + new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-') + '.' + ext;
@@ -1369,6 +1373,18 @@ function cancelExport(msg){
   exporting.cancelled = true; exporting.ov.remove(); music.stop(); exporting = null;
   NATIVE && NATIVE.keepAwake && NATIVE.keepAwake(false);
   toast(msg || 'Export abgebrochen');
+}
+/* MediaRecorder liefert das Video in vielen Teilstücken ohne Gesamtlänge – viele Player
+   spielen dann nur das erste (ca. 3 s). Deshalb ohne Neukodieren in eine normale Datei umpacken. */
+async function finalizeVideo(raw, type){
+  const MB = window.Mediabunny;
+  const input = new MB.Input({ formats:MB.ALL_FORMATS, source:new MB.BlobSource(raw) });
+  const format = type.includes('mp4') ? new MB.Mp4OutputFormat({ fastStart:'in-memory' }) : new MB.WebMOutputFormat();
+  const output = new MB.Output({ format, target:new MB.BufferTarget() });
+  const conv = await MB.Conversion.init({ input, output });
+  if (!conv.isValid || conv.discardedTracks.length) throw new Error('Das Video konnte nicht fertiggestellt werden (Bild- oder Tonspur nicht lesbar).');
+  await conv.execute();
+  return new Blob([output.target.buffer], { type });
 }
 async function saveVideo(blob, name, type, bar){
   if (!NATIVE || !NATIVE.saveStart) {

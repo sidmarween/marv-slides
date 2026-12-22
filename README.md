@@ -7,4 +7,6 @@ Slideshow-Editor fürs Handy: Fotos auswählen, Reihenfolge per Ziehen ändern, 
 - Videos landen in `Filme/Marv Slides`
 - Die APK wird bei jedem Push von GitHub Actions gebaut und als Release veröffentlicht, Marv Hub findet sie automatisch
 
+Verwendet [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0).
+
 © marween
